@@ -1,0 +1,34 @@
+name: Auto Merge and Deduplicate Nodes
+
+on:
+  schedule:
+    - cron: '0 2 */2 * *'  # 每 2 天的 UTC 02:00（北京时间 10:00）自动更新一次
+  workflow_dispatch:         # 保留网页端手动点击“Run workflow”立即运行的按钮
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests pyyaml
+
+      - name: Run merge and deduplicate script
+        run: python merge.py
+
+      - name: Commit and push updated subscription
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@://github.com"
+          git add sub.txt nodes_plain.txt
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto update subscription" && git push)
