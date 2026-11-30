@@ -247,3 +247,7 @@ def main():
     b64_text = base64.b64encode(raw_text.encode("utf-8")).decode("utf-8")
 
     with open("sub.txt", "w", encoding="utf-8") as f:
+        f.write(b64_text)
+
+    with open("nodes_plain.txt", "w", encoding="utf-8") as f:
+        f.write(raw_text)
