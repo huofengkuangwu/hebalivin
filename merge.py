@@ -4,7 +4,11 @@ import urllib.parse
 import requests
 import yaml
 
-BASE = "https://gitlab.com"
+# 双镜像源，自动绕过 GitLab 官方的 403 登录拦截
+BASES = [
+    "https://gitlabip.xyz",
+    "https://gitlab.com",
+]
 
 PATHS = [
     "quick/1/config.yaml",
@@ -29,9 +33,11 @@ PATHS = [
     "xray/4/config.json",
 ]
 
-URLS = [f"{BASE}/{p}" for p in PATHS]
 ALLOWED_PROTOS = {"hysteria2", "vless", "vmess", "trojan", "tuic"}
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+    "Accept": "*/*",
+}
 
 seen_nodes = set()
 uri_list = []
@@ -40,9 +46,9 @@ uri_list = []
 def clean_port(port):
     p_str = str(port).strip()
     if "-" in p_str:
-        p_str = p_str.split("-")[0].strip()
+        p_str = p_str.split("-").strip()
     if "," in p_str:
-        p_str = p_str.split(",")[0].strip()
+        p_str = p_str.split(",").strip()
     return p_str
 
 
@@ -104,11 +110,11 @@ def parse_clash_yaml(data):
             ))
 
 
-def parse_json_config(url, data):
+def parse_json_config(path, data):
     if not isinstance(data, dict):
         return
 
-    if "/hysteria2/" in url and "server" in data:
+    if path.startswith("hysteria2/") and "server" in data:
         addr = str(data["server"])
         if ":" in addr:
             host, port = addr.rsplit(":", 1)
@@ -119,7 +125,7 @@ def parse_json_config(url, data):
                 f"hysteria2://{urllib.parse.quote(pwd)}@{h}:{pt}?sni={sni}&insecure=1#{rm}"
             ))
 
-    elif "outbounds" in data and "/singbox/" in url:
+    elif "outbounds" in data and path.startswith("singbox/"):
         for ob in data.get("outbounds", []):
             if not isinstance(ob, dict):
                 continue
@@ -154,7 +160,7 @@ def parse_json_config(url, data):
                     f"tuic://{uuid}:{urllib.parse.quote(pwd)}@{h}:{pt}?sni={sni}&congestion_control=bbr&alpn=h3&allow_insecure=1#{rm}"
                 ))
 
-    elif "outbounds" in data and "/xray/" in url:
+    elif "outbounds" in data and path.startswith("xray/"):
         for ob in data.get("outbounds", []):
             if not isinstance(ob, dict):
                 continue
@@ -207,34 +213,37 @@ def parse_json_config(url, data):
                         ))
 
 
-def main():
-    for url in URLS:
+def fetch_content(path):
+    for base in BASES:
+        url = f"{base}/{path}"
         try:
             resp = requests.get(url, headers=HEADERS, timeout=15)
-            resp.raise_for_status()
-            text = resp.text.strip()
+            if resp.status_code == 200 and not resp.text.lstrip().startswith("<!DOCTYPE html"):
+                return resp.text.strip()
+        except Exception:
+            continue
+    return None
+
+
+def main():
+    for path in PATHS:
+        text = fetch_content(path)
+        if not text:
+            print(f"[跳过] {path}: 无法获取有效配置")
+            continue
+        try:
             before = len(uri_list)
-            if url.endswith(".json"):
-                parse_json_config(url, json.loads(text))
-            elif url.endswith(".yaml"):
+            if path.endswith(".json"):
+                parse_json_config(path, json.loads(text))
+            elif path.endswith(".yaml"):
                 data = yaml.safe_load(text)
                 if isinstance(data, dict) and "proxies" in data:
                     parse_clash_yaml(data)
-            print(f"[正常] {url.split('/ipp/')[-1]} -> 新增 {len(uri_list) - before} 个节点")
+            print(f"[正常] {path} -> 新增 {len(uri_list) - before} 个节点")
         except Exception as e:
-            print(f"[跳过] {url.split('/ipp/')[-1]}: {e}")
+            print(f"[解析失败] {path}: {e}")
 
     raw_text = "\n".join(uri_list)
     b64_text = base64.b64encode(raw_text.encode("utf-8")).decode("utf-8")
 
     with open("sub.txt", "w", encoding="utf-8") as f:
-        f.write(b64_text)
-
-    with open("nodes_plain.txt", "w", encoding="utf-8") as f:
-        f.write(raw_text)
-
-    print(f"=== 汇总完成：共保留 {len(uri_list)} 个独立主力节点 ===")
-
-
-if __name__ == "__main__":
-    main()
