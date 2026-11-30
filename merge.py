@@ -40,9 +40,9 @@ uri_list = []
 def clean_port(port):
     p_str = str(port).strip()
     if "-" in p_str:
-        p_str = p_str.split("-")[0]
+        p_str = p_str.split("-")[0].strip()
     if "," in p_str:
-        p_str = p_str.split(",")[0]
+        p_str = p_str.split(",")[0].strip()
     return p_str
 
 
@@ -213,14 +213,16 @@ def main():
             resp = requests.get(url, headers=HEADERS, timeout=15)
             resp.raise_for_status()
             text = resp.text.strip()
+            before = len(uri_list)
             if url.endswith(".json"):
                 parse_json_config(url, json.loads(text))
             elif url.endswith(".yaml"):
                 data = yaml.safe_load(text)
                 if isinstance(data, dict) and "proxies" in data:
                     parse_clash_yaml(data)
+            print(f"[正常] {url.split('/ipp/')[-1]} -> 新增 {len(uri_list) - before} 个节点")
         except Exception as e:
-            print(f"[跳过] {url}: {e}")
+            print(f"[跳过] {url.split('/ipp/')[-1]}: {e}")
 
     raw_text = "\n".join(uri_list)
     b64_text = base64.b64encode(raw_text.encode("utf-8")).decode("utf-8")
@@ -231,7 +233,7 @@ def main():
     with open("nodes_plain.txt", "w", encoding="utf-8") as f:
         f.write(raw_text)
 
-    print(f"成功运行完成！共提取并去重 {len(uri_list)} 个独立主力节点。")
+    print(f"=== 汇总完成：共保留 {len(uri_list)} 个独立主力节点 ===")
 
 
 if __name__ == "__main__":
