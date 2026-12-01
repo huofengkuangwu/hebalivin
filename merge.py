@@ -79,6 +79,7 @@ def parse_clash_yaml(data):
             continue
         ptype = str(p.get("type", "")).lower()
         server, port = p.get("server"), p.get("port")
+        ins = 1 if p.get("skip-cert-verify") else 0
 
         if ptype == "hysteria":
             auth = urllib.parse.quote(str(p.get("auth-str") or p.get("auth_str", "")))
@@ -87,13 +88,13 @@ def parse_clash_yaml(data):
             down = extract_num(p.get("down"), "55")
             alpn = ",".join(p.get("alpn", ["h3"]))
             add_node("hysteria", server, port, lambda h, pt, rm: (
-                f"hysteria://{h}:{pt}?auth={auth}&peer={sni}&insecure=1&upmbps={up}&downmbps={down}&alpn={alpn}#{rm}"
+                f"hysteria://{h}:{pt}?auth={auth}&peer={sni}&insecure={ins}&upmbps={up}&downmbps={down}&alpn={alpn}#{rm}"
             ))
         elif ptype == "hysteria2":
             pwd = urllib.parse.quote(str(p.get("password", "")))
             sni = str(p.get("sni", ""))
             add_node("hysteria2", server, port, lambda h, pt, rm: (
-                f"hysteria2://{pwd}@{h}:{pt}?sni={sni}&insecure=1#{rm}"
+                f"hysteria2://{pwd}@{h}:{pt}?sni={sni}&insecure={ins}#{rm}"
             ))
         elif ptype == "vless":
             uuid = str(p.get("uuid", ""))
@@ -101,13 +102,20 @@ def parse_clash_yaml(data):
             net = str(p.get("network", "tcp"))
             tls = "tls" if p.get("tls") else "none"
             add_node("vless", server, port, lambda h, pt, rm: (
-                f"vless://{uuid}@{h}:{pt}?encryption=none&security={tls}&sni={sni}&type={net}&allowInsecure=1#{rm}"
+                f"vless://{uuid}@{h}:{pt}?encryption=none&security={tls}&sni={sni}&type={net}&allowInsecure={ins}#{rm}"
             ))
         elif ptype == "trojan":
             pwd = urllib.parse.quote(str(p.get("password", "")))
             sni = str(p.get("sni", ""))
             add_node("trojan", server, port, lambda h, pt, rm: (
-                f"trojan://{pwd}@{h}:{pt}?sni={sni}&allowInsecure=1#{rm}"
+                f"trojan://{pwd}@{h}:{pt}?sni={sni}&allowInsecure={ins}#{rm}"
+            ))
+        elif ptype == "tuic":
+            uuid = str(p.get("uuid", ""))
+            pwd = urllib.parse.quote(str(p.get("password", "")))
+            sni = str(p.get("sni", ""))
+            add_node("tuic", server, port, lambda h, pt, rm: (
+                f"tuic://{uuid}:{pwd}@{h}:{pt}?sni={sni}&congestion_control=bbr&alpn=h3&allow_insecure={ins}#{rm}"
             ))
 
 
@@ -119,10 +127,11 @@ def parse_json_config(url, data):
         host, port = str(data["server"]).rsplit(":", 1)
         auth = urllib.parse.quote(str(data.get("auth_str", "")))
         sni = str(data.get("server_name", ""))
+        ins = 1 if data.get("insecure") else 0
         up = extract_num(data.get("up_mbps"), "11")
         down = extract_num(data.get("down_mbps"), "55")
         add_node("hysteria", host, port, lambda h, pt, rm: (
-            f"hysteria://{h}:{pt}?auth={auth}&peer={sni}&insecure=1&upmbps={up}&downmbps={down}&alpn=h3#{rm}"
+            f"hysteria://{h}:{pt}?auth={auth}&peer={sni}&insecure={ins}&upmbps={up}&downmbps={down}&alpn=h3#{rm}"
         ))
 
     elif "/hysteria2/" in url and ":" in str(data.get("server", "")):
@@ -130,8 +139,9 @@ def parse_json_config(url, data):
         pwd = urllib.parse.quote(str(data.get("auth", "")))
         tls = data.get("tls") if isinstance(data.get("tls"), dict) else {}
         sni = str(tls.get("sni") or tls.get("server_name", ""))
+        ins = 1 if tls.get("insecure") else 0
         add_node("hysteria2", host, port, lambda h, pt, rm: (
-            f"hysteria2://{pwd}@{h}:{pt}?sni={sni}&insecure=1#{rm}"
+            f"hysteria2://{pwd}@{h}:{pt}?sni={sni}&insecure={ins}#{rm}"
         ))
 
     elif "/naiveproxy/" in url and "proxy" in data:
@@ -145,8 +155,9 @@ def parse_json_config(url, data):
         uuid = str(data.get("uuid", ""))
         pwd = urllib.parse.quote(str(data.get("password", "")))
         sni = str(data.get("sni", ""))
+        ins = 1 if data.get("allow_insecure") else 0
         add_node("juicity", host, port, lambda h, pt, rm: (
-            f"juicity://{uuid}:{pwd}@{h}:{pt}?sni={sni}&allow_insecure=1#{rm}"
+            f"juicity://{uuid}:{pwd}@{h}:{pt}?sni={sni}&allow_insecure={ins}#{rm}"
         ))
 
     elif "/singbox/" in url and isinstance(data.get("outbounds"), list):
@@ -157,11 +168,12 @@ def parse_json_config(url, data):
             server, port = ob.get("server"), ob.get("server_port")
             tls = ob.get("tls") if isinstance(ob.get("tls"), dict) else {}
             sni = str(tls.get("server_name", ""))
+            ins = 1 if tls.get("insecure") else 0
 
             if otype == "hysteria2":
                 pwd = urllib.parse.quote(str(ob.get("password", "")))
                 add_node("hysteria2", server, port, lambda h, pt, rm: (
-                    f"hysteria2://{pwd}@{h}:{pt}?sni={sni}&insecure=1#{rm}"
+                    f"hysteria2://{pwd}@{h}:{pt}?sni={sni}&insecure={ins}#{rm}"
                 ))
             elif otype == "vless":
                 uuid = str(ob.get("uuid", ""))
@@ -170,13 +182,13 @@ def parse_json_config(url, data):
                 sid = str(reality.get("short_id", ""))
                 sec = "reality" if pbk else ("tls" if tls.get("enabled") else "none")
                 add_node("vless", server, port, lambda h, pt, rm: (
-                    f"vless://{uuid}@{h}:{pt}?encryption=none&security={sec}&sni={sni}&pbk={pbk}&sid={sid}&fp=chrome&allowInsecure=1#{rm}"
+                    f"vless://{uuid}@{h}:{pt}?encryption=none&security={sec}&sni={sni}&pbk={pbk}&sid={sid}&fp=chrome&allowInsecure={ins}#{rm}"
                 ))
             elif otype == "tuic":
                 uuid = str(ob.get("uuid", ""))
                 pwd = urllib.parse.quote(str(ob.get("password", "")))
                 add_node("tuic", server, port, lambda h, pt, rm: (
-                    f"tuic://{uuid}:{pwd}@{h}:{pt}?sni={sni}&congestion_control=bbr&alpn=h3&allow_insecure=1#{rm}"
+                    f"tuic://{uuid}:{pwd}@{h}:{pt}?sni={sni}&congestion_control=bbr&alpn=h3&allow_insecure={ins}#{rm}"
                 ))
 
     elif "/xray/" in url and isinstance(data.get("outbounds"), list):
@@ -197,6 +209,7 @@ def parse_json_config(url, data):
                         net = str(stream.get("network", "tcp"))
                         reality = stream.get("realitySettings") or {}
                         tls_set = stream.get("tlsSettings") or {}
+                        ins = 1 if tls_set.get("allowInsecure") else 0
                         sni = str(reality.get("serverName") or tls_set.get("serverName", ""))
                         pbk = str(reality.get("publicKey", ""))
                         sid = str(reality.get("shortId", ""))
@@ -204,7 +217,7 @@ def parse_json_config(url, data):
                         path = urllib.parse.quote(str(ws.get("path", "")))
                         host = urllib.parse.quote(str((ws.get("headers") or {}).get("Host", "")))
                         add_node("vless", server, port, lambda h, pt, rm: (
-                            f"vless://{uuid}@{h}:{pt}?encryption=none&flow={flow}&security={sec}&sni={sni}&pbk={pbk}&sid={sid}&type={net}&host={host}&path={path}&fp=chrome&allowInsecure=1#{rm}"
+                            f"vless://{uuid}@{h}:{pt}?encryption=none&flow={flow}&security={sec}&sni={sni}&pbk={pbk}&sid={sid}&type={net}&host={host}&path={path}&fp=chrome&allowInsecure={ins}#{rm}"
                         ))
             elif proto == "vmess":
                 for vnext in settings.get("vnext", []):
