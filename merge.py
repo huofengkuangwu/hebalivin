@@ -213,11 +213,13 @@ def parse_json_config(url, data):
                         sni = str(reality.get("serverName") or tls_set.get("serverName", ""))
                         pbk = str(reality.get("publicKey", ""))
                         sid = str(reality.get("shortId", ""))
-                        ws = stream.get("wsSettings") or {}
-                        path = urllib.parse.quote(str(ws.get("path", "")))
-                        host = urllib.parse.quote(str((ws.get("headers") or {}).get("Host", "")))
+                        tr = stream.get("xhttpSettings") or stream.get("splithttpSettings") or stream.get("wsSettings") or {}
+                        path = urllib.parse.quote(str(tr.get("path", "")))
+                        host = urllib.parse.quote(str(tr.get("host") or (tr.get("headers") or {}).get("Host", "")))
+                        mode = str(tr.get("mode", ""))
+                        mode_param = f"&mode={mode}" if mode else ""
                         add_node("vless", server, port, lambda h, pt, rm: (
-                            f"vless://{uuid}@{h}:{pt}?encryption=none&flow={flow}&security={sec}&sni={sni}&pbk={pbk}&sid={sid}&type={net}&host={host}&path={path}&fp=chrome&allowInsecure={ins}#{rm}"
+                            f"vless://{uuid}@{h}:{pt}?encryption=none&flow={flow}&security={sec}&sni={sni}&pbk={pbk}&sid={sid}&type={net}&host={host}&path={path}{mode_param}&fp=chrome&allowInsecure={ins}#{rm}"
                         ))
             elif proto == "vmess":
                 for vnext in settings.get("vnext", []):
